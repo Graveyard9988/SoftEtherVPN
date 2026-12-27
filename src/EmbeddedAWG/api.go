@@ -75,3 +75,14 @@ func SeAwgIO(id C.ulonglong,ptr unsafe.Pointer,size C.uint,send C.int) C.uint {
 func SeAwgClose(id C.ulonglong) {
  if v,ok:=streams.LoadAndDelete(uint64(id));ok {v.(net.Conn).Close()}
 }
+
+//export SeAwgLoadClient
+func SeAwgLoadClient(path *C.char) C.int {
+ if path==nil {return 0}
+ state.Lock()
+ defer state.Unlock()
+ if old:=state.engines[0];old!=nil {old.close();state.engines[0]=nil}
+ state.engines[0]=readProfile(C.GoString(path),0)
+ if state.engines[0]==nil {return 0}
+ return 1
+}

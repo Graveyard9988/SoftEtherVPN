@@ -156,6 +156,9 @@ func obtain(role int) *engine {
  defer state.Unlock()
  if state.engines[role]!=nil {return state.engines[role]}
  path:=os.Getenv([]string{"SE_AWG_CLIENT","SE_AWG_SERVER"}[role])
+ return readProfile(path,role)
+}
+func readProfile(path string, role int) *engine {
  if !filepath.IsAbs(path) {return nil}
  f,err:=os.Open(path)
  if err!=nil {return nil}

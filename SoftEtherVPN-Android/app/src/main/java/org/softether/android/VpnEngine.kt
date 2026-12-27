@@ -466,7 +466,7 @@ class VpnEngine : VpnService() {
         val reuseIface = keptTun != null && cfgUseIpv4 && lastInfo4 != null &&
             reusedQuickDrops < QUICK_DROP_LIMIT && cachedFp == keptFingerprint
 
-        val h = SeNative.nativeConnect(cfg, reuseIface)
+        val h = SeNative.nativeConnect(cfg, reuseIface, java.io.File(noBackupFilesDir, "embedded-awg.json").absolutePath)
         if (h == 0L) {
             return fail(0L, "Connection failed (check address, port and hub).")
         }
