@@ -7,6 +7,7 @@ import tkinter as tk
 from tkinter import ttk
 from modes import MODES
 import tun
+import sstp
 import threading
 
 
@@ -86,6 +87,7 @@ def main():
     cancel = ttk.Button(body, text='Stop Zeptun', state='disabled', command=stop.set)
     cancel.grid(row=15, column=1)
     ttk.Label(body, textvariable=status, wraplength=460).grid(row=16, columnspan=2, pady=10)
+    ttk.Button(body, text="SSTP • Import / Export", command=lambda: sstp.dialog(window)).grid(row=17, columnspan=2)
     window.protocol('WM_DELETE_WINDOW', lambda: (stop.set(), window.destroy()))
     window.mainloop()
     pool.shutdown()
