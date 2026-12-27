@@ -44,7 +44,7 @@ class Frontend(unittest.TestCase):
         def sample(host, port, source=None):
             gate.wait()
             return [.02]*5 if source else []
-        with patch.object(modes, 'probe', sample):
+        with patch.object(modes, 'probe', sample), patch.object(modes, 'upload', return_value=True):
             self.assertEqual(modes.adaptive('a',443,'b',14443,'c'), 'Obfuscated')
 
     def test_loss(self):
