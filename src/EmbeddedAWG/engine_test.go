@@ -1,0 +1,57 @@
+package main
+
+import (
+ "bytes"
+ "crypto/ecdh"
+ "crypto/rand"
+ "encoding/hex"
+ "io"
+ "net"
+ "strconv"
+ "testing"
+ "time"
+)
+
+func keys(t *testing.T) (string,string) {
+ key,err:=ecdh.X25519().GenerateKey(rand.Reader)
+ if err!=nil {t.Fatal(err)}
+ return hex.EncodeToString(key.Bytes()),hex.EncodeToString(key.PublicKey().Bytes())
+}
+
+func TestEmbedded(t *testing.T) {
+ a,ap:=keys(t)
+ b,bp:=keys(t)
+ h,_:=keys(t)
+ udp,err:=net.ListenPacket("udp4","127.0.0.1:0")
+ if err!=nil {t.Fatal(err)}
+ port:=udp.LocalAddr().(*net.UDPAddr).Port
+ udp.Close()
+ opts:=map[string]string{"s1":"16","s2":"16","s3":"16","s4":"16","random_trailers":"true"}
+ server:=config{Local:"10.77.0.1",Peer:"10.77.0.2",PrivateKey:a,PeerKey:bp,HeaderProtectionKey:h,Port:443,ListenPort:uint16(port),Settings:opts}
+ client:=config{Local:server.Peer,Peer:server.Local,PrivateKey:b,PeerKey:ap,HeaderProtectionKey:h,Port:443,Endpoint:"127.0.0.1:"+strconv.Itoa(port),Settings:opts}
+ bad:=client
+ bad.HeaderProtectionKey=""
+ if _,err:=start(bad,false); err==nil {t.Fatal("missing header key accepted")}
+ srv,err:=start(server,true)
+ if err!=nil {t.Fatal(err)}
+ defer srv.close()
+ cli,err:=start(client,false)
+ if err!=nil {t.Fatal(err)}
+ defer cli.close()
+ stream,err:=cli.dial()
+ if err!=nil {t.Fatal(err)}
+ defer stream.Close()
+ stream.SetDeadline(time.Now().Add(10*time.Second))
+ select {
+ case peer:=<-srv.ready:
+  defer peer.Close()
+  peer.SetDeadline(time.Now().Add(10*time.Second))
+  go io.Copy(peer,peer)
+  sent:=make([]byte,32768)
+  if _,err:=rand.Read(sent);err!=nil {t.Fatal(err)}
+  if _,err:=stream.Write(sent);err!=nil {t.Fatal(err)}
+  got:=make([]byte,len(sent))
+  if _,err:=io.ReadFull(stream,got);err!=nil || !bytes.Equal(sent,got) {t.Fatalf("round trip failed: %v",err)}
+ case <-time.After(5*time.Second):t.Fatal("no incoming stream")
+ }
+}

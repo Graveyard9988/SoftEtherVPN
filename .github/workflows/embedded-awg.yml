@@ -1,0 +1,57 @@
+name: Embedded AWG transport
+on:
+  push:
+    branches: [embedded-awg31]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.x'
+          cache: false
+      - uses: actions/checkout@v4
+        with:
+          repository: amnezia-vpn/amneziawg-go
+          ref: 1015ffbe5c7c17b1911521bdd9c8f63b8bfc5c11
+          path: awg-src
+          persist-credentials: false
+      - name: Test real AWG peers and build the linked library
+        shell: bash
+        env:
+          CGO_ENABLED: '1'
+        run: |
+          set -euxo pipefail
+          mkdir -p awg-src/seembedded
+          cp src/EmbeddedAWG/*.go awg-src/seembedded/
+          cd awg-src
+          go test -timeout 60s -v ./seembedded
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            go build -buildmode=c-shared -o seawg.dll ./seembedded
+          else
+            go build -buildmode=c-shared -ldflags '-extldflags=-Wl,-soname,libseawg.so' -o libseawg.so ./seembedded
+          fi
+      - run: git submodule update --init --recursive
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libncurses-dev libssl-dev libsodium-dev libreadline-dev zlib1g-dev
+          cmake -S . -B build -DSE_EMBEDDED_AWG=ON -DSE_AWG_DIR="$PWD/awg-src" -DCMAKE_BUILD_TYPE=Release
+      - if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          lib /nologo /machine:x64 /def:src\EmbeddedAWG\transport.def /out:awg-src\seawg.lib
+          cmake -S . -B build -A x64 -DSE_EMBEDDED_AWG=ON -DSE_AWG_DIR="%CD%/awg-src" -DCMAKE_TOOLCHAIN_FILE="%VCPKG_INSTALLATION_ROOT%/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows-static
+      - run: cmake --build build --config Release --parallel 2

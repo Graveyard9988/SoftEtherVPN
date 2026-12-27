@@ -1,0 +1,136 @@
+// Embedded SoftEther transport. No kernel TUN, routing changes or local API.
+package main
+
+import (
+ "context"
+ "encoding/hex"
+ "encoding/json"
+ "errors"
+ "net"
+ "net/netip"
+ "os"
+ "runtime"
+ "io"
+ "path/filepath"
+ "strconv"
+ "strings"
+ "sync"
+ "time"
+
+ "github.com/amnezia-vpn/amneziawg-go/v3/conn"
+ "github.com/amnezia-vpn/amneziawg-go/v3/device"
+ "github.com/amnezia-vpn/amneziawg-go/v3/tun/netstack"
+)
+
+type config struct {
+ Local, Peer, PrivateKey, PeerKey, HeaderProtectionKey, Endpoint string
+ Port, ListenPort uint16
+ Settings map[string]string
+}
+
+var invalid = errors.New("invalid embedded AWG profile")
+type engine struct {
+ dev *device.Device
+ stack *netstack.Net
+ peer netip.AddrPort
+ local netip.Addr
+ listener net.Listener
+ ready chan net.Conn
+ done chan struct{}
+}
+
+func (e *engine) close() {
+ close(e.done)
+ if e.listener != nil { e.listener.Close() }
+ e.dev.Close()
+}
+
+func start(c config, server bool) (*engine,error) {
+ local, err := netip.ParseAddr(c.Local)
+ if err != nil || !local.Is4() || !local.IsPrivate() { return nil,invalid }
+ peer, err := netip.ParseAddr(c.Peer)
+ if err != nil || !peer.Is4() || !peer.IsPrivate() || peer==local || c.Port==0 { return nil,invalid }
+ for _, key := range []string{c.PrivateKey,c.PeerKey,c.HeaderProtectionKey} {
+  raw,err := hex.DecodeString(key)
+  if err != nil || len(raw)!=32 || key==strings.Repeat("0",64) {return nil,invalid}
+ }
+ var b strings.Builder
+ put := func(k,v string){ b.WriteString(k+"="+v+"\n") }
+ put("private_key",c.PrivateKey)
+ put("header_protection_key",c.HeaderProtectionKey)
+ if server {
+  if c.ListenPort==0 || c.Endpoint!="" {return nil,invalid}
+  put("listen_port",itoa(c.ListenPort))
+ } else {
+  ep,err:=netip.ParseAddrPort(c.Endpoint)
+  if err!=nil || ep.Port()==0 || ep.Addr().Zone()!="" {return nil,invalid}
+ }
+ for _, key:=range []string{"s1","s2","s3","s4"} {
+  n,err:=strconv.ParseUint(c.Settings[key],10,16)
+  if err!=nil || n<12 || n>256 {return nil,invalid}
+ }
+ for k,v:=range c.Settings {
+  if v=="" || len(v)>4096 || strings.ContainsAny(v,"\r\n\x00") {return nil,invalid}
+  switch k {
+  case "jc","jmin","jmax","s1","s2","s3","s4","h1","h2","h3","h4","i1","i2","i3","i4","i5",
+   "content_padding_addition","rekey_after_time","rekey_timeout","reject_after_time",
+   "keepalive_timeout","max_handshake_attempts","random_trailers":
+   put(k,v)
+  default: return nil,invalid
+  }
+ }
+ put("public_key",c.PeerKey)
+ put("allowed_ip",peer.String()+"/32")
+ if !server {put("endpoint",c.Endpoint)}
+ tun, stack, err := netstack.CreateNetTUN([]netip.Addr{local},nil,1280)
+ if err!=nil {return nil,err}
+ d:=device.NewDevice(tun,conn.NewStdNetBind(),device.NewLogger(device.LogLevelSilent,""))
+ if d.IpcSet(b.String())!=nil || d.Up()!=nil {d.Close(); return nil,invalid}
+ e:=&engine{dev:d,stack:stack,local:local,peer:netip.AddrPortFrom(peer,c.Port),ready:make(chan net.Conn),done:make(chan struct{})}
+ if server {
+  ln,err:=stack.ListenTCPAddrPort(netip.AddrPortFrom(local,c.Port))
+  if err!=nil {e.close(); return nil,err}
+  e.listener=ln
+  go func(){
+   for {
+    stream,err:=ln.Accept()
+    if err!=nil {return}
+    select {case e.ready<-stream: case <-e.done: stream.Close();return}
+   }
+  }()
+ }
+ return e,nil
+}
+
+func (e *engine) dial() (net.Conn,error) {
+ ctx,cancel:=context.WithTimeout(context.Background(),12*time.Second)
+ defer cancel()
+ return e.stack.DialContextTCPAddrPort(ctx,e.peer)
+}
+
+func itoa(n uint16) string {return strconv.Itoa(int(n))}
+var state struct{
+ sync.Mutex
+ engines [2]*engine
+}
+func obtain(role int) *engine {
+ state.Lock()
+ defer state.Unlock()
+ if state.engines[role]!=nil {return state.engines[role]}
+ path:=os.Getenv([]string{"SE_AWG_CLIENT","SE_AWG_SERVER"}[role])
+ if !filepath.IsAbs(path) {return nil}
+ f,err:=os.Open(path)
+ if err!=nil {return nil}
+ defer f.Close()
+ info,err:=f.Stat()
+ if err!=nil || !info.Mode().IsRegular() || info.Size()>65536 || (runtime.GOOS!="windows" && info.Mode().Perm()&0077!=0) {return nil}
+ dec:=json.NewDecoder(f)
+ dec.DisallowUnknownFields()
+ var c config
+ if dec.Decode(&c)!=nil || dec.Decode(new(any))!=io.EOF {return nil}
+ e,err:=start(c,role==1)
+ if err!=nil {return nil}
+ state.engines[role]=e
+ return e
+}
+func main(){}
