@@ -1,0 +1,32 @@
+name: Fork native checks
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths: ['.github/workflows/fork-checks.yml', 'tools/softether-modes/**', 'src/Cedar/**']
+permissions:
+  contents: read
+concurrency:
+  group: fork-build-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libncurses-dev libssl-dev libsodium-dev libreadline-dev zlib1g-dev
+      - if: runner.os == 'Windows'
+        run: '"VCPKG_ROOT=$env:VCPKG_INSTALLATION_ROOT" >> $env:GITHUB_ENV'
+      - run: python -m unittest discover -s tools/softether-modes -v
+      - run: python tools/softether-modes/build.py
