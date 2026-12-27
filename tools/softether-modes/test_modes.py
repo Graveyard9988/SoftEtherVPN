@@ -12,11 +12,11 @@ class Modes(unittest.IsolatedAsyncioTestCase):
             choose([.1]*2, [])
 
     def test_guard(self):
-        data = 'HeaderProtectionKey = placeholder\nS1=12\nS2=14\nS3=15\nS4=12'
-        check_config(data)
+        data = 'HeaderProtectionKey = abababababababababababababababababababababababababababababababab\nS1=12\nS2=14\nS3=15\nS4=12'
+        check_config(data, '3.1')
         for bad in [data.replace('12', '11'), data.split('\n', 1)[1], '']:
             with self.assertRaises(ValueError):
-                check_config(bad)
+                check_config(bad, '3.1')
 
     async def test_roundtrip(self):
         async def echo(r, w):
