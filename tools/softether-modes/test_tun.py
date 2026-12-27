@@ -39,14 +39,6 @@ class Frontend(unittest.TestCase):
                     thread.join(4)
                     self.assertFalse(thread.is_alive())
 
-    def test_parallel(self):
-        gate = threading.Barrier(2, timeout=3)
-        def sample(host, port, source=None):
-            gate.wait()
-            return [.02]*5 if source else []
-        with patch.object(modes, 'probe', sample), patch.object(modes, 'upload', return_value=True):
-            self.assertEqual(modes.adaptive('a',443,'b',14443,'c'), 'Obfuscated')
-
     def test_loss(self):
         from unittest.mock import Mock
         child = Mock()

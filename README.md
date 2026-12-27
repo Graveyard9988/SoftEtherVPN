@@ -1,10 +1,8 @@
-# SoftEther VPN
+# SoftEther VPN — embedded AWG branch
 
-## Experimental fork features
+[Native transport and build instructions](src/EmbeddedAWG/README.md) · [Windows panel, SSTP and Zeptun](tools/softether-modes/README.md)
 
-[Windows panel, Linux relay and four connection profiles](tools/softether-modes/README.md) · [Zeptun benchmark comparison](tools/softether-modes/README.md#why-evaluate-zeptun)
-
-The optional Windows TUN path needs a separate SOCKS5 endpoint inside the SoftEther hub. Protected mode still requires an external AmneziaWG 3.1 runtime. The published Linux measurements come from Zeptun upstream. Windows integration and native builds remain unverified.
+This branch adds an experimental in-process AmneziaWG 3.1 transport to the Cedar client and server. Enable SE_EMBEDDED_AWG at build time. The protected account refuses a plain connection when support is absent. Android integration and field tests are pending.
 
 ||Badges|
 |---|---|

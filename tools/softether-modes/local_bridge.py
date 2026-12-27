@@ -1,13 +1,14 @@
-"""Loopback-only TCP bridge for a private IPv4 prefix behind SoftEther."""
+"""Loopback-only TCP and UDP bridge for a private IPv4 prefix behind SoftEther."""
 import asyncio
 import ipaddress
 import socket
 import struct
 from modes import pump
+from udp_bridge import associate
 
 
-def outbound(source, index):
-    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+def outbound(source, index, kind=socket.SOCK_STREAM):
+    sock = socket.socket(socket.AF_INET, kind)
     try:
         # Windows IP_UNICAST_IF expects the index in network byte order.
         sock.setsockopt(socket.IPPROTO_IP, 31, struct.pack('!I', index))
@@ -19,10 +20,10 @@ def outbound(source, index):
         raise
 
 
-async def handle(reader, writer, subnet, dial):
+async def handle(reader, writer, subnet, dial, udp=None):
     remote = None
     try:
-        async with asyncio.timeout(12):
+        async with asyncio.timeout(12) as deadline:
             version, count = await reader.readexactly(2)
             if version != 5 or not count:
                 return
@@ -32,6 +33,11 @@ async def handle(reader, writer, subnet, dial):
             writer.write(bytes([5,0]))
             await writer.drain()
             head = await reader.readexactly(4)
+            if head == bytes([5,3,0,1]) and udp:
+                request = await reader.readexactly(6)
+                deadline.reschedule(None)
+                await associate(reader, writer, subnet, request, udp)
+                return
             if head != bytes([5,1,0,1]):
                 writer.write(bytes([5,7,0,1])+bytes(6))
                 return
@@ -70,7 +76,7 @@ async def run_local(source, index, subnet, launch, stop):
             raise
 
     async with await asyncio.start_server(
-            lambda r,w: handle(r,w,subnet,dial), '127.0.0.1', 0) as listener:
+            lambda r,w: handle(r,w,subnet,dial,lambda: outbound(source,index,socket.SOCK_DGRAM)), '127.0.0.1', 0) as listener:
         local_port = listener.sockets[0].getsockname()[1]
         try:
             await asyncio.to_thread(launch, local_port, lambda: outbound(source,index).close())

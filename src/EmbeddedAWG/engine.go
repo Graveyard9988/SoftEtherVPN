@@ -3,6 +3,9 @@ package main
 
 import (
  "context"
+ "crypto/rand"
+ "crypto/sha256"
+ "bytes"
  "encoding/hex"
  "encoding/json"
  "errors"
@@ -91,11 +94,20 @@ func start(c config, server bool) (*engine,error) {
   ln,err:=stack.ListenTCPAddrPort(netip.AddrPortFrom(local,c.Port))
   if err!=nil {e.close(); return nil,err}
   e.listener=ln
+  pending:=make(chan struct{},8)
   go func(){
    for {
     stream,err:=ln.Accept()
     if err!=nil {return}
-    select {case e.ready<-stream: case <-e.done: stream.Close();return}
+    select {
+    case pending<-struct{}{}:
+     go func(c net.Conn){
+      defer func(){<-pending}()
+      if receipt(c)!=nil {c.Close();return}
+      select {case e.ready<-c: case <-e.done: c.Close(); case <-time.After(5*time.Second): c.Close()}
+     }(stream)
+    default: stream.Close()
+    }
    }
   }()
  }
@@ -105,7 +117,10 @@ func start(c config, server bool) (*engine,error) {
 func (e *engine) dial() (net.Conn,error) {
  ctx,cancel:=context.WithTimeout(context.Background(),12*time.Second)
  defer cancel()
- return e.stack.DialContextTCPAddrPort(ctx,e.peer)
+ c,err:=e.stack.DialContextTCPAddrPort(ctx,e.peer)
+ if err!=nil {return nil,err}
+ if err=probe(c);err!=nil {c.Close();return nil,err}
+ return c,nil
 }
 
 func itoa(n uint16) string {return strconv.Itoa(int(n))}
@@ -134,3 +149,25 @@ func obtain(role int) *engine {
  return e
 }
 func main(){}
+
+// A fixed-size preface is sent inside authenticated AWG before handing the
+// stream to Cedar TLS. Bound memory, pending work and wall time on both ends.
+func receipt(c net.Conn) error {
+ if err:=c.SetDeadline(time.Now().Add(8*time.Second));err!=nil {return err}
+ var data [32768]byte
+ if _,err:=io.ReadFull(c,data[:]);err!=nil {return err}
+ sum:=sha256.Sum256(data[:])
+ if _,err:=c.Write(sum[:]);err!=nil {return err}
+ return c.SetDeadline(time.Time{})
+}
+func probe(c net.Conn) error {
+ if err:=c.SetDeadline(time.Now().Add(8*time.Second));err!=nil {return err}
+ var data [32768]byte
+ if _,err:=rand.Read(data[:]);err!=nil {return err}
+ if _,err:=c.Write(data[:]);err!=nil {return err}
+ var received [32]byte
+ if _,err:=io.ReadFull(c,received[:]);err!=nil {return err}
+ expected:=sha256.Sum256(data[:])
+ if !bytes.Equal(received[:],expected[:]) {return invalid}
+ return c.SetDeadline(time.Time{})
+}

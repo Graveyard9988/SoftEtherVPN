@@ -55,3 +55,14 @@ func TestEmbedded(t *testing.T) {
  case <-time.After(5*time.Second):t.Fatal("no incoming stream")
  }
 }
+
+func TestBadReceipt(t *testing.T) {
+ a,b:=net.Pipe()
+ defer a.Close()
+ defer b.Close()
+ go func(){
+  io.CopyN(io.Discard,b,32768)
+  b.Write(make([]byte,32))
+ }()
+ if probe(a)==nil {t.Fatal("bogus receipt accepted")}
+}

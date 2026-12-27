@@ -6240,14 +6240,16 @@ SOCK *ClientConnectGetSocket(CONNECTION *c, bool additional_connect)
 	sess = c->Session;
 	o = c->Session->ClientOption;
 
-#ifdef SE_EMBEDDED_AWG
 	if (UniStrCmpi(o->AccountName, L"SE-Obfuscated") == 0)
 	{
+#ifdef SE_EMBEDDED_AWG
 		sock = SeAwgDial(o->Hostname, &o->BindLocalIP, o->Port);
+#else
+		sock = NULL;
+#endif
 		if (sock == NULL) c->Err = ERR_CONNECT_FAILED;
 		return sock;
 	}
-#endif
 	Zero(&resolved_ip, sizeof(resolved_ip));
 
 	if (additional_connect == false && c->RestoreServerNameAndPort)
