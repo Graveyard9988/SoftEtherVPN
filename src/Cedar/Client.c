@@ -6,6 +6,7 @@
 // Client Manager
 
 #include "Client.h"
+#include "EmbeddedAWG.h"
 
 #include "Account.h"
 #include "Admin.h"
@@ -10776,6 +10777,9 @@ void CtStopClient()
 
 	Free(account_list);
 
+#ifdef SE_EMBEDDED_AWG
+	SeAwgStop(0);
+#endif
 	// Stop the Saver
 	CiFreeSaver(client);
 
