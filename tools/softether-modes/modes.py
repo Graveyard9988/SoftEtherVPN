@@ -1,5 +1,6 @@
 """Experimental SoftEther profile controller and Linux AWG ingress. Python 3.11+."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import asyncio
 import ipaddress
 import pathlib
@@ -82,6 +83,14 @@ async def serve(a):
             await server.serve_forever()
 
 
+def adaptive(public, backend, inner, port, source):
+    # Collect samples in the same time window on both paths.
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        direct = pool.submit(probe, public, backend)
+        protected = pool.submit(probe, inner, port, source)
+        return choose(direct.result(), protected.result())
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('mode', choices=(*MODES, 'serve'))
@@ -108,10 +117,9 @@ def main():
             parser.error('Supply AWG client --source address')
         if mode == 'Adaptive' and not a.direct:
             parser.error('Adaptive probes the public --direct IP')
-        protected = probe(a.inner, a.port, str(a.source))
         if mode == 'Adaptive':
-            mode = choose(probe(str(a.direct), a.backend), protected)
-        elif len(protected) < 3:
+            mode = adaptive(str(a.direct), a.backend, a.inner, a.port, str(a.source))
+        elif len(probe(a.inner, a.port, str(a.source))) < 3:
             raise ConnectionError('Protected path unavailable')
     print('Selected', mode, flush=True)
     if a.vpncmd:
