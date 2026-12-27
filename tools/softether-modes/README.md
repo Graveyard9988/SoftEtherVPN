@@ -19,4 +19,31 @@ Python 3.11+, no packages. Rebuild the forked VPN Client service for native prof
 
 Adaptive explicitly probes the public address. It selects once per launch using TCP connect success and latency. It does not measure throughput or confirm VPN authentication. Check AccountStatusGet and confirm actual traffic through the virtual hub. Verify tunnel loss blocks protected traffic before use. The relay only forwards TCP and requires a separate active AWG runtime. No Xray dependencies.
 
-Run python3 -m unittest -v here. Tests cover loopback forwarding, profile selection and config guards only.
+Run python3 -m unittest -v here. Tests include the standalone C policy harness on Linux, parallel probes, local SOCKS5 negotiation, command construction and simulated path loss. They do not execute Wintun.
+
+## Stage 3 — experimental Windows panel and split TUN
+
+From this directory launch `py -3.11 panel.py` with Tk installed. Start the AWG 3.1 runtime separately when required. Connect VPN requests a saved account. Adaptive probes both paths concurrently at launch. Check authentication and assigned IP in Client Manager before starting Zeptun. Stop Zeptun first, then disconnect in Client Manager. Closing this panel does not disconnect SoftEther.
+
+[Zeptun](https://github.com/Noisemux/zeptun) is optional. It uses Wintun on Windows. The SoftEther layer-2 adapter remains necessary. The panel runs a separate process to carry a selected IPv4 prefix through a SOCKS5 server reachable inside the VPN hub. It does not expose a SOCKS server or convert SoftEther into a SOCKS server.
+
+1. Use a trusted matching Windows [Zeptun release](https://github.com/Noisemux/zeptun/releases) and its bundled wintun.dll in a protected folder. Use a console with adapter and route privileges. Test on an isolated machine.
+2. Provide an internal no-auth SOCKS5 listener restricted by firewall to authorized VPN clients. For UDP it must support UDP ASSOCIATE. Example: SoftEther client 10.44.0.2, SOCKS5 10.44.0.1 port 1080, destination 172.20.0.0/16. Keep the AWG, physical server, proxy and local subnets outside this prefix.
+3. Enter those values and the full executable path. Start Zeptun asks for automatic routing of the specified private subnet with MTU 1400. Check Get-NetRoute before and after starting and stopping. Confirm a connection to a controlled destination in the proxy logs. Verify DNS and IPv6 separately. No system-wide leak protection is provided.
+4. The monitor checks the selected source IP and SOCKS5 greeting every three seconds, then requests process shutdown on failure. This does not bind every engine socket or verify end-to-end forwarding. Enforce egress rules independently. Forced termination can leave routes behind.
+
+## Why evaluate Zeptun
+
+[Upstream benchmark snapshot, 2026-12-27](https://github.com/Noisemux/zeptun/blob/ec93fcce9b5554bfc420f04fb22b5ed57cc1a41c/docs/bench/README.md). GitHub-hosted Ubuntu runner, four CPU cores, local namespaces, same SOCKS5 server, MTU 8500, four queues, two rounds of eight seconds per scenario. Ten TCP streams. CPU may exceed 100% across cores.
+
+| Engine | Upload Gbit/s | Upload CPU % | Peak upload RSS MB | Download Gbit/s | Download CPU % | Peak download RSS MB |
+|---|---:|---:|---:|---:|---:|---:|
+| zeptun-userspace | 33.756 | 137 | 9.1 | 33.705 | 189 | 6.3 |
+| hev | 30.159 | 168 | 10.8 | 36.653 | 209 | 9.5 |
+| tun2socks | 12.496 | 261 | 37.2 | 10.193 | 258 | 143.8 |
+
+Zeptun used less CPU and peak memory than both peers here. HEV led download throughput. These measurements exclude SoftEther, AWG, Windows and Android. They cannot predict internet speed. Compare the same destination with and without Zeptun at the actual MTU, recording throughput, latency, CPU, RSS and route cleanup.
+
+## Build preparation
+
+Follow [Linux dependencies](../../src/BUILD_UNIX.md) or [Windows prerequisites](../../src/BUILD_WINDOWS.md) first. Use a full Git checkout. On Windows set VCPKG_ROOT and use Visual Studio 2022 x64. Run `python build.py --plan` to preview or `python build.py` to initialize submodules and compile under build/modes-release. No installation or driver signing is performed. This build helper has only been dry-run.
