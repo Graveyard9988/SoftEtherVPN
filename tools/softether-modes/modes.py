@@ -12,18 +12,7 @@ import time
 MODES = ('Standard', 'Performance', 'Obfuscated', 'Adaptive')
 
 
-def check_config(data):
-    fields = {}
-    for line in data.splitlines():
-        line = line.partition('#')[0].strip()
-        if line.startswith('[Peer]'):
-            break
-        k, sep, v = line.partition('=')
-        if sep:
-            fields[k.strip()] = v.strip()
-    if not fields.get('HeaderProtectionKey') or any(
-            int(fields.get(f'S{i}', '0')) < 12 for i in range(1, 5)):
-        raise ValueError('Require AWG 3.1 with Header Protection and S1-S4 >= 12')
+from awg import check_config, receipt, upload
 
 
 def probe(host, port, source=None):
@@ -74,26 +63,35 @@ async def relay(reader, writer, port):
 
 
 async def serve(a):
-    with socket.socket() as sock:
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE,
-                        a.device.encode() + b'\0')
-        sock.bind((a.inner, a.port))
-        async with await asyncio.start_server(
-                lambda r, w: relay(r, w, a.backend), sock=sock) as server:
-            await server.serve_forever()
+    with socket.socket() as sock, socket.socket() as health:
+        for fd, port in ((sock, a.port), (health, a.health)):
+            fd.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, a.device.encode() + bytes(1))
+            fd.bind((a.inner, port))
+        async with await asyncio.start_server(receipt, sock=health) as check:
+            async with await asyncio.start_server(
+                    lambda r, w: relay(r, w, a.backend), sock=sock) as server:
+                await server.serve_forever()
 
 
-def adaptive(public, backend, inner, port, source):
+def protected_probe(inner, port, source, health):
+    if not upload(inner, health, source):
+        return []
+    return probe(inner, port, source)
+
+
+def adaptive(public, backend, inner, port, source, health=14444):
     # Collect samples in the same time window on both paths.
     with ThreadPoolExecutor(max_workers=2) as pool:
         direct = pool.submit(probe, public, backend)
-        protected = pool.submit(probe, inner, port, source)
+        protected = pool.submit(protected_probe, inner, port, source, health)
         return choose(direct.result(), protected.result())
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('mode', choices=(*MODES, 'serve'))
+    parser.add_argument('--awg-version')
+    parser.add_argument('--health', type=int, default=14444)
     parser.add_argument('--config', type=pathlib.Path)
     parser.add_argument('--inner', type=ipaddress.IPv4Address)
     parser.add_argument('--source', type=ipaddress.IPv4Address)
@@ -107,7 +105,7 @@ def main():
     if mode in ('serve', 'Adaptive', 'Obfuscated'):
         if not a.config or not a.inner or not a.inner.is_private or a.inner.is_loopback:
             parser.error('Supply --config and private tunnel --inner address')
-        check_config(a.config.read_text(encoding='utf-8-sig'))
+        check_config(a.config.read_text(encoding='utf-8-sig'), a.awg_version)
         a.inner = str(a.inner)
         if mode == 'serve':
             if not a.device or '\0' in a.device or len(a.device.encode()) > 15:
@@ -118,9 +116,9 @@ def main():
         if mode == 'Adaptive' and not a.direct:
             parser.error('Adaptive probes the public --direct IP')
         if mode == 'Adaptive':
-            mode = adaptive(str(a.direct), a.backend, a.inner, a.port, str(a.source))
-        elif len(probe(a.inner, a.port, str(a.source))) < 3:
-            raise ConnectionError('Protected path unavailable')
+            mode = adaptive(str(a.direct), a.backend, a.inner, a.port, str(a.source), a.health)
+        elif len(protected_probe(a.inner, a.port, str(a.source), a.health)) < 3:
+            raise ConnectionError('Protected upload receipt or relay unavailable')
     print('Selected', mode, flush=True)
     if a.vpncmd:
         if not a.vpncmd.is_absolute() or not a.vpncmd.is_file():
