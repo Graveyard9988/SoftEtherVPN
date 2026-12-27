@@ -20,7 +20,7 @@ if(SE_EMBEDDED_AWG AND SE_AWG_TESTS)
   add_executable(seawg_smoke "${CMAKE_CURRENT_LIST_DIR}/smoke.c")
   add_dependencies(seawg_smoke hamcore-archive-build)
   target_compile_definitions(seawg_smoke PRIVATE SE_EMBEDDED_AWG)
-  target_link_libraries(seawg_smoke PRIVATE cedar)
+  target_link_libraries(seawg_smoke PRIVATE cedar "${SE_AWG_LIBRARY}")
   set_target_properties(seawg_smoke PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${BUILD_DIRECTORY}")
   if(MSVC)
     add_custom_command(TARGET seawg_smoke POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different

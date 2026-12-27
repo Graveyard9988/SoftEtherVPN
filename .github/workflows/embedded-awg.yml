@@ -48,6 +48,26 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libncurses-dev libssl-dev libsodium-dev libreadline-dev zlib1g-dev liblz4-dev libnl-genl-3-dev
           cmake -S . -B build -DSE_EMBEDDED_AWG=ON -DSE_AWG_TESTS=ON -DSE_AWG_DIR="$PWD/awg-src" -DCMAKE_BUILD_TYPE=Release
+      - uses: actions/cache/restore@v4
+        if: runner.os == 'Windows'
+        with:
+          path: build/vcpkg_installed/
+          key: vcpkg-x64-windows-static
+      - name: Prime Meson license from its pinned GitHub revision
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $dest = Join-Path $env:VCPKG_INSTALLATION_ROOT 'downloads'
+          New-Item -ItemType Directory -Force $dest | Out-Null
+          $file = Join-Path $dest 'meson-1.12.1-COPYING'
+          if (!(Test-Path $file)) {
+            $data = gh api 'repos/mesonbuild/meson/contents/COPYING?ref=70598bb7825f0f804fb31ec2795de5e79e7692a0' --jq '.content'
+            if ($LASTEXITCODE -eq 0) { [IO.File]::WriteAllBytes($file, [Convert]::FromBase64String(($data -join ''))) }
+          }
+          # vcpkg still verifies the upstream SHA512 before using the file.
+          exit 0
       - if: runner.os == 'Windows'
         shell: cmd
         run: |
