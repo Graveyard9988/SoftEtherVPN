@@ -1,0 +1,95 @@
+"""Run from a Windows console with Python 3.11+."""
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+import subprocess
+import sys
+import tkinter as tk
+from tkinter import ttk
+from modes import MODES
+import tun
+import threading
+
+
+def connect(mode, fields):
+    cmd = [sys.executable, str(Path(__file__).with_name('modes.py')), mode,
+           '--vpncmd', fields['vpncmd.exe']]
+    if mode in ('Obfuscated', 'Adaptive'):
+        for flag, key in [('config', 'AWG config'), ('inner', 'AWG server'), ('source', 'AWG client')]:
+            cmd.extend(['--' + flag, fields[key]])
+    if mode == 'Adaptive':
+        cmd.extend(['--direct', fields['Public server']])
+    result = subprocess.run(cmd, capture_output=True, timeout=70)
+    if result.returncode:
+        raise RuntimeError((result.stderr or result.stdout).decode(errors='replace').strip()[-240:])
+    return result.stdout.decode(errors='replace').splitlines()[0] + ' — verify session in Client Manager'
+
+
+def main():
+    window = tk.Tk()
+    window.title('SoftEther • Connection profiles')
+    body = ttk.Frame(window, padding=18)
+    body.pack(fill='both', expand=True)
+    body.columnconfigure(1, weight=1)
+    mode = tk.StringVar(value=MODES[0])
+    ttk.Label(body, text='Connection mode').grid(row=0, column=0, sticky='w')
+    ttk.Combobox(body, values=MODES, textvariable=mode, state='readonly').grid(row=0, column=1, sticky='ew')
+    entries = {}
+    def field(row, name, default=''):
+        ttk.Label(body, text=name).grid(row=row, column=0, sticky='w', padx=4)
+        entries[name] = tk.StringVar(value=default)
+        ttk.Entry(body, textvariable=entries[name], width=52).grid(row=row, column=1, sticky='ew', pady=3)
+    field(1, 'vpncmd.exe', r'C:\Program Files\SoftEther VPN Client\vpncmd.exe')
+    field(2, 'AWG config')
+    field(3, 'AWG server', '10.77.0.1')
+    field(4, 'AWG client', '10.77.0.2')
+    field(5, 'Public server')
+    ttk.Label(body, text='Adaptive probes the public server and may connect directly.').grid(row=6, columnspan=2)
+    ttk.Separator(body).grid(row=8, columnspan=2, sticky='ew', pady=10)
+    ttk.Label(body, text='Optional Zeptun • Start only after verifying the VPN session').grid(row=9, columnspan=2)
+    field(10, 'zeptun.exe')
+    field(11, 'SoftEther client IP')
+    field(12, 'Hub SOCKS5 IP')
+    field(13, 'SOCKS5 port', '1080')
+    field(14, 'Private destination CIDR')
+    status = tk.StringVar(value='Ready')
+    stop = threading.Event()
+    pool = ThreadPoolExecutor(max_workers=1)
+    def start(use_tun):
+        values = {k: v.get().strip() for k,v in entries.items()}
+        stop.clear()
+        for b in (vpn, engine):
+            b.configure(state='disabled')
+        if use_tun:
+            cancel.configure(state='normal')
+            task = pool.submit(lambda: tun.run(values['zeptun.exe'], values['SoftEther client IP'],
+                                values['Hub SOCKS5 IP'], values['Private destination CIDR'],
+                                int(values['SOCKS5 port']), stop))
+        else:
+            task = pool.submit(connect, mode.get(), values)
+        status.set('Monitoring Zeptun and SOCKS path…' if use_tun else 'Requesting connection…')
+        def poll():
+            if not task.done():
+                window.after(200, poll)
+                return
+            try:
+                status.set(task.result() or 'Zeptun stopped')
+            except Exception as exc:
+                status.set(str(exc))
+            for b in (vpn, engine):
+                b.configure(state='normal')
+            cancel.configure(state='disabled')
+        poll()
+    vpn = ttk.Button(body, text='Connect VPN', command=lambda: start(False))
+    vpn.grid(row=7, columnspan=2, pady=6)
+    engine = ttk.Button(body, text='Start Zeptun', command=lambda: start(True))
+    engine.grid(row=15, column=0)
+    cancel = ttk.Button(body, text='Stop Zeptun', state='disabled', command=stop.set)
+    cancel.grid(row=15, column=1)
+    ttk.Label(body, textvariable=status, wraplength=460).grid(row=16, columnspan=2, pady=10)
+    window.protocol('WM_DELETE_WINDOW', lambda: (stop.set(), window.destroy()))
+    window.mainloop()
+    pool.shutdown()
+
+
+if __name__ == '__main__':
+    main()
