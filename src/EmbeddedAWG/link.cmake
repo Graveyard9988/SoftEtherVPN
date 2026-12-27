@@ -2,6 +2,11 @@ option(SE_EMBEDDED_AWG "Link the in-process AmneziaWG 3.1 transport" OFF)
 if(SE_EMBEDDED_AWG)
   set(SE_AWG_DIR "" CACHE PATH "Directory containing the compiled seawg library")
   if(MSVC)
+    # The upstream source property is attached to a generator expression.
+    # Apply the x64 flag to the target so Visual Studio propagates it.
+    if(CMAKE_VS_PLATFORM_NAME STREQUAL "x64" AND HAS_SSE2)
+      target_compile_definitions(cedar PRIVATE HAVE_SSE2)
+    endif()
     set(SE_AWG_LIBRARY "${SE_AWG_DIR}/seawg.lib")
     install(FILES "${SE_AWG_DIR}/seawg.dll" DESTINATION bin)
   elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
