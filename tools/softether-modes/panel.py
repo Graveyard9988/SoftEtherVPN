@@ -15,7 +15,7 @@ def connect(mode, fields):
     cmd = [sys.executable, str(Path(__file__).with_name('modes.py')), mode,
            '--vpncmd', fields['vpncmd.exe']]
     if mode in ('Obfuscated', 'Adaptive'):
-        for flag, key in [('config', 'AWG config'), ('inner', 'AWG server'), ('source', 'AWG client')]:
+        for flag, key in [('awg-version', 'AWG protocol version'), ('config', 'AWG config'), ('inner', 'AWG server'), ('source', 'AWG client')]:
             cmd.extend(['--' + flag, fields[key]])
     if mode == 'Adaptive':
         cmd.extend(['--direct', fields['Public server']])
@@ -88,6 +88,7 @@ def main():
     cancel.grid(row=15, column=1)
     ttk.Label(body, textvariable=status, wraplength=460).grid(row=16, columnspan=2, pady=10)
     ttk.Button(body, text="SSTP • Import / Export", command=lambda: sstp.dialog(window)).grid(row=17, columnspan=2)
+    field(18, 'AWG protocol version')
     window.protocol('WM_DELETE_WINDOW', lambda: (stop.set(), window.destroy()))
     window.mainloop()
     pool.shutdown()
