@@ -4,9 +4,20 @@ set -euo pipefail
 cd build
 export SE_AWG_CLIENT="$1/client.json" SE_AWG_SERVER="$1/server.json"
 ip link set lo up
-trap './vpnclient stop || true; ./vpnserver stop || true' EXIT
-./vpnserver start
-./vpnclient start
+cleanup() {
+  result=$?
+  if ((result)); then
+    ss -lun
+    tail -n 40 server.out client.out || true
+    find server_log client_log -name '*.log' -exec tail -n 25 {} \; || true
+  fi
+  kill "$client_pid" "$server_pid" 2>/dev/null || true
+}
+./vpnserver start --foreground >server.out 2>&1 &
+server_pid=$!
+./vpnclient start --foreground >client.out 2>&1 &
+client_pid=$!
+trap cleanup EXIT
 server() { timeout 12 ./vpncmd localhost:5555 /SERVER /CMD "$@" </dev/null; }
 hub() { timeout 12 ./vpncmd localhost:5555 /SERVER /HUB:DEFAULT /CMD "$@" </dev/null; }
 client() { timeout 12 ./vpncmd localhost /CLIENT /CMD "$@" </dev/null; }
@@ -21,7 +32,8 @@ client AccountCreate SE-Obfuscated /SERVER:10.77.0.1:443 /HUB:DEFAULT /USERNAME:
 client AccountPasswordSet SE-Obfuscated "/PASSWORD:$password" /TYPE:standard
 client AccountServerCertSet SE-Obfuscated "/LOADCERT:pinned.cer"
 client AccountServerCertEnable SE-Obfuscated
-./vpnclient stop
+kill "$client_pid"
+wait "$client_pid" || true
 python3 - <<'PY'
 from pathlib import Path
 import re
@@ -31,8 +43,10 @@ s,n=re.subn(r'(?m)^(\s*)string Hostname 10\.77\.0\.1$',r'\1string Hostname 10.77
 assert n==1, "profile not found"
 p.write_text(s)
 PY
-./vpnclient start
+./vpnclient start --foreground >>client.out 2>&1 &
+client_pid=$!
 sleep 3
+ss -lun
 client AccountConnect SE-Obfuscated
 for i in {1..20}; do
  sleep 2
