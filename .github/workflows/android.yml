@@ -174,7 +174,12 @@ jobs:
         rm -rf "$GITHUB_WORKSPACE/build-host" "$GITHUB_WORKSPACE/SoftEtherVPN-Android/app/.cxx"
         df -h /
         sdkmanager "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64" >/dev/null
-        echo no | avdmanager create avd -n test35 -k "system-images;android-35;google_apis;x86_64" --force
+        export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
+        mkdir -p "$ANDROID_AVD_HOME"
+        avdmanager create avd --name test35 --device pixel_6 --path "$ANDROID_AVD_HOME/test35.avd" --package "system-images;android-35;google_apis;x86_64" --force </dev/null
+        test -s "$ANDROID_AVD_HOME/test35.avd/config.ini"
+        printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n' "$ANDROID_AVD_HOME/test35.avd" > "$ANDROID_AVD_HOME/test35.ini"
+        emulator -list-avds | grep -Fx test35
         emulator -avd test35 -no-window -no-snapshot -no-audio -gpu swiftshader -memory 2048 -cores 2 -partition-size 2048 -no-boot-anim >"$RUNNER_TEMP/emulator.log" 2>&1 &
         emulator_pid=$!
         trap 'tail -n 65 "$RUNNER_TEMP/emulator.log"; adb emu kill || true' EXIT

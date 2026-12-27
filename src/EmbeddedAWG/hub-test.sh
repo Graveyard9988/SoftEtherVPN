@@ -11,7 +11,12 @@ cleanup() {
     tail -n 40 server.out client.out || true
     find server_log client_log -name '*.log' -exec tail -n 25 {} \; || true
   fi
-  kill "$client_pid" "$server_pid" 2>/dev/null || true
+  if [[ ${daemon:-0} == 1 ]]; then
+    ./vpnclient stop || true
+    ./vpnserver stop || true
+  else
+    kill "$client_pid" "$server_pid" 2>/dev/null || true
+  fi
 }
 ./vpnserver start --foreground >server.out 2>&1 &
 server_pid=$!
@@ -47,15 +52,27 @@ PY
 client_pid=$!
 sleep 3
 ss -lun
+verify_login() {
 client AccountConnect SE-Obfuscated
 for i in {1..20}; do
  sleep 2
  if client AccountStatusGet SE-Obfuscated >status.txt && grep -q 'AmneziaWG 3.1' status.txt && hub SessionList >sessions.txt && grep -qi 'awgtest' sessions.txt; then
   echo 'Confirmed AWG transport and authenticated Virtual Hub session'
   client AccountDisconnect SE-Obfuscated
-  exit 0
+  return 0
  fi
 done
 cat status.txt
 hub SessionList
-exit 1
+return 1
+}
+verify_login
+kill "$client_pid" "$server_pid"
+wait "$client_pid" || true
+wait "$server_pid" || true
+daemon=1
+./vpnserver start
+./vpnclient start
+sleep 4
+echo "Checking supervised AWG login"
+verify_login
