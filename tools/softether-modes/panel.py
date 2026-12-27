@@ -64,7 +64,7 @@ def main():
             cancel.configure(state='normal')
             task = pool.submit(lambda: tun.run(values['zeptun.exe'], values['SoftEther client IP'],
                                 values['Hub SOCKS5 IP'], values['Private destination CIDR'],
-                                int(values['SOCKS5 port']), stop))
+                                int(values['SOCKS5 port']), stop, values['VPN interface index']))
         else:
             task = pool.submit(connect, mode.get(), values)
         status.set('Monitoring Zeptun and SOCKS path…' if use_tun else 'Requesting connection…')
@@ -89,6 +89,8 @@ def main():
     ttk.Label(body, textvariable=status, wraplength=460).grid(row=16, columnspan=2, pady=10)
     ttk.Button(body, text="SSTP • Import / Export", command=lambda: sstp.dialog(window)).grid(row=17, columnspan=2)
     field(18, 'AWG protocol version')
+    field(19, 'VPN interface index')
+    ttk.Label(body, text='For local TCP, leave Hub SOCKS5 IP blank and enter the interface index.').grid(row=20, columnspan=2)
     window.protocol('WM_DELETE_WINDOW', lambda: (stop.set(), window.destroy()))
     window.mainloop()
     pool.shutdown()

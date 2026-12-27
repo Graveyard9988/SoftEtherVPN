@@ -1,5 +1,7 @@
 """Optional Zeptun frontend for an established SoftEther virtual LAN."""
+import asyncio
 import ipaddress
+from local_bridge import run_local
 import os
 import pathlib
 import socket
@@ -36,22 +38,37 @@ def check_path(source, proxy, port):
             raise ConnectionError('Expected SOCKS5 with no authentication inside the hub')
 
 
-def run(exe, source, proxy, subnet, port=1080, stop=None):
+def run(exe, source, proxy, subnet, port=1080, stop=None, index=None):
     stop = stop or threading.Event()
-    args = command(exe, source, proxy, subnet, port)
+    if proxy:
+        args = command(exe, source, proxy, subnet, port)
+    else:
+        route = ipaddress.IPv4Network(subnet)
+        if not any(route.subnet_of(b) for b in PRIVATE) or private(source) in route:
+            raise ValueError('Choose a private destination outside the client subnet')
     path = pathlib.Path(exe)
     if os.name != 'nt' or not path.is_absolute() or not path.is_file():
         raise ValueError('Select the full Windows zeptun.exe path')
     if not path.with_name('wintun.dll').is_file():
         raise FileNotFoundError('Missing wintun.dll beside Zeptun')
-    check_path(source, proxy, port)
+    if not proxy:
+        def launch(local_port, check):
+            args = [str(path), 'run', '--tun', 'SE-Zeptun', '--mtu', '1400',
+                    '--socks5', f'127.0.0.1:{local_port}', '--auto-route', '--route', str(route)]
+            supervise(args, stop, check)
+        return asyncio.run(run_local(source, int(index or 0), route, launch, stop))
+    supervise(args, stop, lambda: check_path(source, proxy, port))
+
+
+def supervise(args, stop, check):
+    check()
     child = subprocess.Popen(args, creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
     try:
         while child.poll() is None:
             if stop.wait(3):
                 return
             if child.poll() is None:
-                check_path(source, proxy, port)
+                check()
         if child.returncode:
             raise RuntimeError(f'Zeptun exited with {child.returncode}')
     finally:
