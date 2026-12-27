@@ -7,6 +7,9 @@ import (
  "encoding/hex"
  "io"
  "net"
+ "encoding/json"
+ "os"
+ "path/filepath"
  "strconv"
  "testing"
  "time"
@@ -29,6 +32,13 @@ func TestEmbedded(t *testing.T) {
  opts:=map[string]string{"s1":"16","s2":"16","s3":"16","s4":"16","random_trailers":"true"}
  server:=config{Local:"10.77.0.1",Peer:"10.77.0.2",PrivateKey:a,PeerKey:bp,HeaderProtectionKey:h,Port:443,ListenPort:uint16(port),Settings:opts}
  client:=config{Local:server.Peer,Peer:server.Local,PrivateKey:b,PeerKey:ap,HeaderProtectionKey:h,Port:443,Endpoint:"127.0.0.1:"+strconv.Itoa(port),Settings:opts}
+ if dir:=os.Getenv("SE_AWG_TEST_DIR");dir!="" {
+  for name, profile:=range map[string]config{"server.json":server,"client.json":client} {
+   data,err:=json.Marshal(profile)
+   if err!=nil {t.Fatal(err)}
+   if err=os.WriteFile(filepath.Join(dir,name),data,0600);err!=nil {t.Fatal(err)}
+  }
+ }
  bad:=client
  bad.HeaderProtectionKey=""
  if _,err:=start(bad,false); err==nil {t.Fatal("missing header key accepted")}

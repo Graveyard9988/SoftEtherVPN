@@ -6,6 +6,7 @@
 int SeAwgStart(void);
 void SeAwgStop(int server);
 SOCK *SeAwgDial(char *host, IP *source, UINT port);
+SOCK *SeAwgNext(void);
 void SeAwgListen(LISTENER *listener);
 #endif
 #endif

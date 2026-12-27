@@ -1,4 +1,5 @@
 #ifdef SE_EMBEDDED_AWG
+#include "Cedar.h"
 #include "EmbeddedAWG.h"
 #include "Mayaqua/Memory.h"
 #include "Mayaqua/Object.h"
@@ -82,20 +83,24 @@ SOCK *SeAwgDial(char *host, IP *source, UINT port)
 	return s;
 }
 
+SOCK *SeAwgNext(void)
+{
+	char peer[16] = {0};
+	UINT port = 0;
+	SE_STREAM id = SeAwgAccept(peer, &port);
+	return SeAwgAttach(id, peer, port, true);
+}
+
 void SeAwgListen(LISTENER *r)
 {
+	r->Status = LISTENER_STATUS_LISTENING;
 	while (!r->Halt)
 	{
-		char peer[16] = {0};
-		UINT port = 0;
-		SE_STREAM id = SeAwgAccept(peer, &port);
-		SOCK *s;
-		if (!id) continue;
-		if (r->Halt) { SeAwgClose(id); break; }
-		s = SeAwgAttach(id, peer, port, true);
+		SOCK *s = SeAwgNext();
 		if (s)
 		{
-			TCPAccepted(r, s);
+			if (!r->Halt) TCPAccepted(r, s);
+			else Disconnect(s);
 			ReleaseSock(s);
 		}
 	}
