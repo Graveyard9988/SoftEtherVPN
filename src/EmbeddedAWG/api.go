@@ -47,7 +47,7 @@ func SeAwgAccept(ip *C.char,port *C.uint) C.ulonglong {
  select {
  case c:=<-e.ready:
   addr,err:=netip.ParseAddrPort(c.RemoteAddr().String())
-  if err!=nil || addr.Addr()!=e.peer.Addr() {c.Close();return 0}
+  if err!=nil || !e.authorized[addr.Addr()] {c.Close();return 0}
   copy(unsafe.Slice((*byte)(unsafe.Pointer(ip)),16),addr.Addr().String()+"\x00")
   *port=C.uint(addr.Port())
   return store(c)

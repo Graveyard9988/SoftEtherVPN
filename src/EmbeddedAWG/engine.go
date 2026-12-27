@@ -25,7 +25,10 @@ import (
  "github.com/amnezia-vpn/amneziawg-go/v3/tun/netstack"
 )
 
+type remote struct { Peer, PeerKey string }
+
 type config struct {
+ Peers []remote
  Local, Peer, PrivateKey, PeerKey, HeaderProtectionKey, Endpoint string
  Port, ListenPort uint16
  Settings map[string]string
@@ -35,6 +38,7 @@ var invalid = errors.New("invalid embedded AWG profile")
 type engine struct {
  dev *device.Device
  stack *netstack.Net
+ authorized map[netip.Addr]bool
  peer netip.AddrPort
  local netip.Addr
  listener net.Listener
@@ -48,12 +52,29 @@ func (e *engine) close() {
  e.dev.Close()
 }
 
+func peerKeys(peers []remote) []string {
+ result:=make([]string,len(peers))
+ for i,p:=range peers {result[i]=p.PeerKey}
+ return result
+}
+
 func start(c config, server bool) (*engine,error) {
  local, err := netip.ParseAddr(c.Local)
  if err != nil || !local.Is4() || !local.IsPrivate() { return nil,invalid }
- peer, err := netip.ParseAddr(c.Peer)
- if err != nil || !peer.Is4() || !peer.IsPrivate() || peer==local || c.Port==0 { return nil,invalid }
- for _, key := range []string{c.PrivateKey,c.PeerKey,c.HeaderProtectionKey} {
+ peers:=c.Peers
+ if len(peers)==0 {peers=[]remote{{c.Peer,c.PeerKey}}} else if !server || c.Peer!="" || c.PeerKey!="" {return nil,invalid}
+ if c.Port==0 {return nil,invalid}
+ authorized:=make(map[netip.Addr]bool)
+ keys:=make(map[string]bool)
+ for _,p:=range peers {
+  ip,err:=netip.ParseAddr(p.Peer)
+  key:=strings.ToLower(p.PeerKey)
+  if err!=nil || !ip.Is4() || !ip.IsPrivate() || ip==local || authorized[ip] || keys[key] {return nil,invalid}
+  authorized[ip]=true
+  keys[key]=true
+ }
+ peer:=netip.MustParseAddr(peers[0].Peer)
+ for _, key := range append([]string{c.PrivateKey,c.HeaderProtectionKey},peerKeys(peers)...) {
   raw,err := hex.DecodeString(key)
   if err != nil || len(raw)!=32 || key==strings.Repeat("0",64) {return nil,invalid}
  }
@@ -82,14 +103,16 @@ func start(c config, server bool) (*engine,error) {
   default: return nil,invalid
   }
  }
- put("public_key",c.PeerKey)
- put("allowed_ip",peer.String()+"/32")
+ for _,p:=range peers {
+  put("public_key",p.PeerKey)
+  put("allowed_ip",p.Peer+"/32")
+ }
  if !server {put("endpoint",c.Endpoint)}
  tun, stack, err := netstack.CreateNetTUN([]netip.Addr{local},nil,1280)
  if err!=nil {return nil,err}
  d:=device.NewDevice(tun,conn.NewStdNetBind(),device.NewLogger(device.LogLevelSilent,""))
  if d.IpcSet(b.String())!=nil || d.Up()!=nil {d.Close(); return nil,invalid}
- e:=&engine{dev:d,stack:stack,local:local,peer:netip.AddrPortFrom(peer,c.Port),ready:make(chan net.Conn),done:make(chan struct{})}
+ e:=&engine{authorized:authorized,dev:d,stack:stack,local:local,peer:netip.AddrPortFrom(peer,c.Port),ready:make(chan net.Conn),done:make(chan struct{})}
  if server {
   ln,err:=stack.ListenTCPAddrPort(netip.AddrPortFrom(local,c.Port))
   if err!=nil {e.close(); return nil,err}
