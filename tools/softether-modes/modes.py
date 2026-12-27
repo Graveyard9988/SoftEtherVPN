@@ -1,0 +1,132 @@
+"""Experimental SoftEther profile controller and Linux AWG ingress. Python 3.11+."""
+import argparse
+import asyncio
+import ipaddress
+import pathlib
+import socket
+import statistics
+import subprocess
+import time
+
+MODES = ('Standard', 'Performance', 'Obfuscated', 'Adaptive')
+
+
+def check_config(data):
+    fields = {}
+    for line in data.splitlines():
+        line = line.partition('#')[0].strip()
+        if line.startswith('[Peer]'):
+            break
+        k, sep, v = line.partition('=')
+        if sep:
+            fields[k.strip()] = v.strip()
+    if not fields.get('HeaderProtectionKey') or any(
+            int(fields.get(f'S{i}', '0')) < 12 for i in range(1, 5)):
+        raise ValueError('Require AWG 3.1 with Header Protection and S1-S4 >= 12')
+
+
+def probe(host, port, source=None):
+    times = []
+    for _ in range(5):
+        start = time.monotonic()
+        try:
+            with socket.create_connection((host, port), timeout=2,
+                                          source_address=(source, 0) if source else None):
+                times.append(time.monotonic() - start)
+        except OSError:
+            pass
+    return times
+
+
+def choose(direct, protected):
+    if len(direct) == 5 and statistics.median(direct) < .150:
+        return 'Performance'
+    if len(protected) >= 3 and (len(direct) < 3 or
+            len(protected) > len(direct) or
+            (len(protected) == len(direct) and
+             statistics.median(protected) < .8 * statistics.median(direct))):
+        return 'Obfuscated'
+    if len(direct) >= 3:
+        return 'Standard'
+    raise ConnectionError('No reliable path')
+
+
+async def pump(reader, writer):
+    while data := await reader.read(65536):
+        writer.write(data)
+        await writer.drain()
+    writer.write_eof()
+
+
+async def relay(reader, writer, port):
+    writers = [writer]
+    try:
+        upstream, out = await asyncio.wait_for(
+            asyncio.open_connection('127.0.0.1', port), 5)
+        writers.append(out)
+        async with asyncio.TaskGroup() as group:
+            group.create_task(pump(reader, out))
+            group.create_task(pump(upstream, writer))
+    finally:
+        for stream in writers:
+            stream.close()
+
+
+async def serve(a):
+    with socket.socket() as sock:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE,
+                        a.device.encode() + b'\0')
+        sock.bind((a.inner, a.port))
+        async with await asyncio.start_server(
+                lambda r, w: relay(r, w, a.backend), sock=sock) as server:
+            await server.serve_forever()
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('mode', choices=(*MODES, 'serve'))
+    parser.add_argument('--config', type=pathlib.Path)
+    parser.add_argument('--inner', type=ipaddress.IPv4Address)
+    parser.add_argument('--source', type=ipaddress.IPv4Address)
+    parser.add_argument('--device')
+    parser.add_argument('--direct', type=ipaddress.IPv4Address)
+    parser.add_argument('--port', type=int, default=14443)
+    parser.add_argument('--backend', type=int, default=443)
+    parser.add_argument('--vpncmd', type=pathlib.Path)
+    a = parser.parse_args()
+    mode = a.mode
+    if mode in ('serve', 'Adaptive', 'Obfuscated'):
+        if not a.config or not a.inner or not a.inner.is_private or a.inner.is_loopback:
+            parser.error('Supply --config and private tunnel --inner address')
+        check_config(a.config.read_text(encoding='utf-8-sig'))
+        a.inner = str(a.inner)
+        if mode == 'serve':
+            if not a.device or '\0' in a.device or len(a.device.encode()) > 15:
+                parser.error('Supply Linux AWG --device')
+            return asyncio.run(serve(a))
+        if not a.source or a.source.is_unspecified:
+            parser.error('Supply AWG client --source address')
+        if mode == 'Adaptive' and not a.direct:
+            parser.error('Adaptive probes the public --direct IP')
+        protected = probe(a.inner, a.port, str(a.source))
+        if mode == 'Adaptive':
+            mode = choose(probe(str(a.direct), a.backend), protected)
+        elif len(protected) < 3:
+            raise ConnectionError('Protected path unavailable')
+    print('Selected', mode, flush=True)
+    if a.vpncmd:
+        if not a.vpncmd.is_absolute() or not a.vpncmd.is_file():
+            parser.error('Supply absolute vpncmd executable path')
+        if mode == 'Obfuscated':
+            info = subprocess.run([str(a.vpncmd), 'localhost', '/CLIENT', '/CMD',
+                                   'AccountGet', 'SE-Obfuscated'],
+                                  capture_output=True, check=True, timeout=15)
+            values = [line.partition(b'|')[2].strip() for line in info.stdout.splitlines()]
+            if a.inner.encode() not in values or str(a.port).encode() not in values:
+                raise ValueError('Cannot confirm protected account endpoint')
+        subprocess.run([str(a.vpncmd), 'localhost', '/CLIENT', '/CMD',
+                        'AccountConnect', 'SE-' + mode], check=True, timeout=20)
+
+
+if __name__ == '__main__':
+    main()
