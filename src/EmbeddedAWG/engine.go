@@ -197,3 +197,10 @@ func probe(c net.Conn) error {
  if !bytes.Equal(received[:],expected[:]) {return invalid}
  return c.SetDeadline(time.Time{})
 }
+
+// Refresh only the outer sockets. Keep the virtual TCP stack and peer keys.
+func (e *engine) refreshPath() bool {
+ if err:=e.dev.BindUpdate();err!=nil {return false}
+ e.dev.SendKeepalivesToPeersWithCurrentKeypair()
+ return true
+}

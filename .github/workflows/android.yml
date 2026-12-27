@@ -162,3 +162,27 @@ jobs:
       with:
         name: softether-android-debug-${{ matrix.abi }}
         path: SoftEtherVPN-Android/app/build/outputs/apk/debug/app-debug.apk
+
+    - name: Launch AWG client on an Android emulator
+      if: matrix.abi == 'x86_64'
+      timeout-minutes: 12
+      shell: bash
+      run: |
+        set -eu
+        export PATH="$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+        sudo chmod 666 /dev/kvm
+        sdkmanager "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64" >/dev/null
+        echo no | avdmanager create avd -n test35 -k "system-images;android-35;google_apis;x86_64" --force
+        emulator -avd test35 -no-window -no-snapshot -no-audio -gpu swiftshader_indirect -no-boot-anim >"$RUNNER_TEMP/emulator.log" 2>&1 &
+        trap 'adb emu kill || true' EXIT
+        adb wait-for-device
+        for i in {1..120}; do
+          if adb shell getprop sys.boot_completed | grep -q 1; then break; fi
+          sleep 2
+        done
+        adb shell input keyevent 82
+        adb install SoftEtherVPN-Android/app/build/outputs/apk/debug/app-debug.apk
+        adb shell am start -W -n org.softether.android/.MainActivity
+        sleep 8
+        adb shell pidof org.softether.android || { adb logcat -b crash -d; exit 1; }
+        adb shell dumpsys activity activities | grep -E '(ResumedActivity|topResumedActivity).*org.softether.android'

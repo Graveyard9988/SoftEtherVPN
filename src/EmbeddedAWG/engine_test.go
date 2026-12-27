@@ -63,6 +63,10 @@ func TestEmbedded(t *testing.T) {
   if _,err:=stream.Write(sent);err!=nil {t.Fatal(err)}
   got:=make([]byte,len(sent))
   if _,err:=io.ReadFull(stream,got);err!=nil || !bytes.Equal(sent,got) {t.Fatalf("round trip failed: %v",err)}
+  if !cli.refreshPath() {t.Fatal("UDP bind refresh failed")}
+  if _,err:=rand.Read(sent);err!=nil {t.Fatal(err)}
+  if _,err:=stream.Write(sent);err!=nil {t.Fatal(err)}
+  if _,err:=io.ReadFull(stream,got);err!=nil || !bytes.Equal(sent,got) {t.Fatalf("stream lost on rebind: %v",err)}
  case <-time.After(5*time.Second):t.Fatal("no incoming stream")
  }
 }

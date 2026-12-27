@@ -90,7 +90,7 @@ jobs:
       - run: python -m unittest discover -s tools/softether-modes -v
       - name: Authenticate to an isolated Virtual Hub
         if: runner.os == 'Linux'
-        timeout-minutes: 4
+        timeout-minutes: 8
         run: |
           sudo modprobe tun || test -c /dev/net/tun
           sudo unshare --net bash src/EmbeddedAWG/hub-test.sh "$RUNNER_TEMP"

@@ -11,15 +11,15 @@ server() { timeout 12 ./vpncmd localhost:5555 /SERVER /CMD "$@" </dev/null; }
 hub() { timeout 12 ./vpncmd localhost:5555 /SERVER /HUB:DEFAULT /CMD "$@" </dev/null; }
 client() { timeout 12 ./vpncmd localhost /CLIENT /CMD "$@" </dev/null; }
 sleep 3
-server ServerCertGet "$PWD/pinned.cer"
+server ServerCertGet "pinned.cer"
 hub UserCreate awgtest /GROUP:none /REALNAME:none /NOTE:none
 password=$(openssl rand -hex 18)
 echo "::add-mask::$password"
 hub UserPasswordSet awgtest "/PASSWORD:$password"
-client NicCreate awg01
-client AccountCreate SE-Obfuscated /SERVER:10.77.0.1:443 /HUB:DEFAULT /USERNAME:awgtest /NICNAME:awg01
+client NicCreate VPN
+client AccountCreate SE-Obfuscated /SERVER:10.77.0.1:443 /HUB:DEFAULT /USERNAME:awgtest /NICNAME:VPN
 client AccountPasswordSet SE-Obfuscated "/PASSWORD:$password" /TYPE:standard
-client AccountServerCertSet SE-Obfuscated "/LOADCERT:$PWD/pinned.cer"
+client AccountServerCertSet SE-Obfuscated "/LOADCERT:pinned.cer"
 client AccountServerCertEnable SE-Obfuscated
 ./vpnclient stop
 python3 - <<'PY'

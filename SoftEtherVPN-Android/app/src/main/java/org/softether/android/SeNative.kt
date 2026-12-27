@@ -93,6 +93,7 @@ object SeNative {
     }
 
     external fun nativeSetPaths(hamcorePath: String?, tmpDir: String?)
+    external fun nativeRefreshAwg(): Int
     external fun nativeInit()
     external fun nativeRelease()
     external fun nativeGetCoreVersion(): String

@@ -1513,3 +1513,14 @@ Java_org_softether_android_SeNative_nativeDisconnect(JNIEnv *env, jobject thiz, 
 
 	pthread_mutex_unlock(&g_lock);
 }
+
+JNIEXPORT jint JNICALL
+Java_org_softether_android_SeNative_nativeRefreshAwg(JNIEnv *env, jobject thiz)
+{
+#ifdef SE_EMBEDDED_AWG
+    extern int SeAwgRefresh(void);
+    return SeAwgRefresh();
+#else
+    return 0;
+#endif
+}

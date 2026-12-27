@@ -86,3 +86,13 @@ func SeAwgLoadClient(path *C.char) C.int {
  if state.engines[0]==nil {return 0}
  return 1
 }
+
+//export SeAwgRefresh
+func SeAwgRefresh() C.int {
+ state.Lock()
+ defer state.Unlock()
+ e:=state.engines[0]
+ if e==nil {return 0}
+ if !e.refreshPath() {return -1}
+ return 1
+}
