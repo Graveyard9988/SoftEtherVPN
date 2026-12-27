@@ -1,5 +1,11 @@
 # SoftEther VPN
 
+## Experimental fork features
+
+[Windows panel, Linux relay and four connection profiles](tools/softether-modes/README.md) · [Zeptun benchmark comparison](tools/softether-modes/README.md#why-evaluate-zeptun)
+
+The optional Windows TUN path needs a separate SOCKS5 endpoint inside the SoftEther hub. Protected mode still requires an external AmneziaWG 3.1 runtime. The published Linux measurements come from Zeptun upstream. Windows integration and native builds remain unverified.
+
 ||Badges|
 |---|---|
 |GitLab CI|[![GitLab CI build status](https://gitlab.com/SoftEther/SoftEtherVPN/badges/master/pipeline.svg)](https://gitlab.com/SoftEther/SoftEtherVPN/pipelines)|
