@@ -4620,6 +4620,14 @@ REDIRECTED:
 		X *server_cert = NULL;
 		BUF *b;
 
+		// A protected account must never follow a cluster redirect.
+		if (sess->ClientOption != NULL &&
+			UniStrCmpi(sess->ClientOption->AccountName, L"SE-Obfuscated") == 0)
+		{
+			c->Err = ERR_PROTOCOL_ERROR;
+			goto CLEANUP;
+		}
+
 		// Redirect mode
 		PrintStatus(sess, _UU("STATUS_8"));
 
